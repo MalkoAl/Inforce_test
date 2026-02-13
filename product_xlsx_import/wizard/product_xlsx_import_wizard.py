@@ -32,7 +32,6 @@ class ProductXlsxImportWizard(models.TransientModel):
 
     result_message = fields.Text(string="Result", readonly=True)
 
-    # Keep mapping in one place (easy to extend with new columns)
     COLUMN_MAP = {
         "Артикул": "sku",
         "Товар": "product_name",
@@ -221,7 +220,6 @@ class ProductXlsxImportWizard(models.TransientModel):
         if not category:
             category = Category.create({"name": "Imported Units"})
 
-        # Ensure category has exactly one reference UoM
         ref_uom = Uom.search(
             [("category_id", "=", category.id), ("uom_type", "=", "reference")],
             limit=1,
@@ -237,7 +235,6 @@ class ProductXlsxImportWizard(models.TransientModel):
                 }
             )
 
-        # Create new UoM as 'smaller' with 1:1 ratio to reference
         return Uom.create(
             {
                 "name": name,
@@ -317,7 +314,6 @@ class ProductXlsxImportWizard(models.TransientModel):
                     })]
                 })
 
-        # Make sure variants are generated
         template._create_variant_ids()
         template.flush_recordset()
 
@@ -366,10 +362,6 @@ class ProductXlsxImportWizard(models.TransientModel):
         return self.env["product.product"].search([("default_code", "=", sku)], limit=1)
 
     def _find_variant_by_value(self, template, attr_name, val_name):
-        """
-        Find variant within a template by (attribute name, value name).
-        In Odoo 18 variants expose product_template_attribute_value_ids.
-        """
         for variant in template.product_variant_ids:
             for ptav in variant.product_template_attribute_value_ids:
                 if (
@@ -380,7 +372,6 @@ class ProductXlsxImportWizard(models.TransientModel):
         return False
 
     def _get_or_create_brand(self, name):
-        """Get or create brand by exact name (safe with unique SQL constraint)."""
         name = (name or "").strip()
         if not name:
             return False
