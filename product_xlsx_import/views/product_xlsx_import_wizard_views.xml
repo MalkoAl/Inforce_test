@@ -14,13 +14,11 @@
                     <field name="create_uom_if_missing"/>
                 </group>
 
-                <!-- Show result only when filled -->
-                <group invisible="not result_message">
+                <group>
                     <field name="result_message" readonly="1" nolabel="1"/>
                 </group>
 
                 <footer>
-                    <!-- Show Import only before result appears -->
                     <button string="Import"
                             type="object"
                             name="action_import"

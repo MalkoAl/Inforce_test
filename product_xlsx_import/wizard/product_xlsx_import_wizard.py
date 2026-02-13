@@ -4,7 +4,7 @@ from collections import defaultdict
 
 from openpyxl import load_workbook
 
-from odoo import _, api, fields, models
+from odoo import _, fields, models
 from odoo.exceptions import UserError
 
 
@@ -12,18 +12,22 @@ class ProductXlsxImportWizard(models.TransientModel):
     _name = "product.xlsx.import.wizard"
     _description = "Import products and variants from XLSX"
 
-    file_data = fields.Binary(string="XLSX file", required=True)
+    file_data = fields.Binary(string="XLSX file",
+                              required=True)
     file_name = fields.Char(string="Filename")
 
     update_existing = fields.Boolean(
         string="Update existing records",
         default=True,
-        help="If checked, repeated import updates templates/variants and prices.",
+        help="If checked, repeated import "
+             "updates templates/variants and prices.",
     )
     create_uom_if_missing = fields.Boolean(
         string="Create UoM if missing",
         default=True,
-        help="If checked, missing units of measure will be created automatically.",
+        help="If checked, "
+             "missing units of measure "
+             "will be created automatically.",
     )
 
     result_message = fields.Text(string="Result", readonly=True)
@@ -39,85 +43,92 @@ class ProductXlsxImportWizard(models.TransientModel):
     }
 
     def action_import(self):
+        """Import products/variants from the
+         uploaded XLSX file."""
         self.ensure_one()
         rows = self._read_xlsx_rows()
 
-        # Group by template key (name + brand)
         grouped = defaultdict(list)
         for r in rows:
-            key = (r["product_name"].strip(), (r.get("brand") or "").strip())
-            grouped[key].append(r)
+            product_name = (r.get("product_name") or "").strip()
+            brand = (r.get("brand") or "").strip()
+
+            attr_name, val_name = self._parse_variant(r.get("variant")
+                                                      or "")
+            r["_attr_name"] = attr_name
+            r["_val_name"] = val_name
+
+            # One template per (product, brand, attribute)
+            # to avoid attribute combinations
+            grouped[(product_name, brand, attr_name)].append(r)
 
         imported = 0
         updated = 0
         skipped = 0
 
-        for (product_name, brand), items in grouped.items():
-            template = self._get_or_create_template(product_name, brand, items[0])
+        for (product_name, brand, attr_name), items in grouped.items():
+            template = self._get_or_create_template(product_name,
+                                                    brand,
+                                                    attr_name,
+                                                    items[0])
 
-            # Collect attribute -> set(values)
-            attr_values_map = defaultdict(set)
-            for it in items:
-                attr_name, val_name = self._parse_variant(it["variant"])
-                attr_values_map[attr_name].add(val_name)
+            # One attribute per template: collect all values
+            value_names = {it["_val_name"] for it in items}
+            self._ensure_attribute_lines(template, {attr_name: value_names})
 
-            # Ensure attribute lines include all values (this drives variant generation)
-            self._ensure_attribute_lines(template, attr_values_map)
-
-            # Price model: base = min price
-            prices = [float(i["price"]) for i in items if i.get("price") is not None]
+            # Base price = min price within this group; extras = row_price - base_price
+            prices = [float(i.get("price") or 0.0) for i in items]
             base_price = min(prices) if prices else 0.0
+
             if self.update_existing or not template.list_price:
                 template.list_price = base_price
 
-            # Map “variant value” -> target absolute price
-            value_price_map = {}
-            for it in items:
-                attr_name, val_name = self._parse_variant(it["variant"])
-                value_price_map[(attr_name, val_name)] = float(it["price"] or 0.0)
-
-            # Set price_extra on template attribute values
+            value_price_map = {
+                (attr_name, it["_val_name"]): float(it.get("price") or 0.0)
+                for it in items
+            }
             self._apply_price_extras(template, base_price, value_price_map)
 
-            # Ensure each row variant exists and has SKU; update if needed
+            # Ensure variants get proper SKUs
             for it in items:
                 sku = (it.get("sku") or "").strip()
                 if not sku:
                     skipped += 1
                     continue
 
-                attr_name, val_name = self._parse_variant(it["variant"])
-                variant = self._find_variant_by_sku(sku)
+                val_name = it["_val_name"]
 
+                variant = self._find_variant_by_sku(sku)
                 if variant:
                     if not self.update_existing:
                         skipped += 1
                         continue
-                    # If variant exists, ensure it belongs to this template:
+
                     if variant.product_tmpl_id != template:
-                        # Rare collision case; do not rebind silently
                         raise UserError(
-                            _("SKU '%s' already exists on another product.") % sku
-                        )
+                            _("SKU '%s' already exists "
+                              "on another product.") % sku)
+
                     self._update_variant(variant, sku)
                     updated += 1
-                else:
-                    # Find variant by combination inside template
-                    variant2 = self._find_variant_by_value(template, attr_name, val_name)
-                    if variant2:
-                        self._update_variant(variant2, sku)
-                        imported += 1
-                    else:
-                        # If Odoo hasn't generated it yet, force generation and retry
-                        template._create_variant_ids()
-                        variant3 = self._find_variant_by_value(
-                            template, attr_name, val_name
-                        )
-                        if not variant3:
-                            skipped += 1
-                            continue
-                        self._update_variant(variant3, sku)
-                        imported += 1
+                    continue
+
+                variant2 = self._find_variant_by_value(template,
+                                                       attr_name,
+                                                       val_name)
+                if not variant2:
+                    template._create_variant_ids()
+                    template.flush_recordset()
+                    variant2 = self._find_variant_by_value(template,
+                                                           attr_name,
+                                                           val_name)
+
+                if not variant2:
+                    skipped += 1
+                    continue
+
+                self._update_variant(variant2, sku)
+                imported += 1
 
         self.result_message = _(
             "Import finished.\nImported: %s\nUpdated: %s\nSkipped: %s"
@@ -137,7 +148,8 @@ class ProductXlsxImportWizard(models.TransientModel):
     def _read_xlsx_rows(self):
         try:
             binary = base64.b64decode(self.file_data)
-            wb = load_workbook(filename=io.BytesIO(binary), data_only=True)
+            wb = load_workbook(filename=io.BytesIO(binary),
+                               data_only=True)
         except Exception as exc:
             raise UserError(_("Cannot read XLSX file: %s") % exc) from exc
 
@@ -168,11 +180,12 @@ class ProductXlsxImportWizard(models.TransientModel):
                     "variant": str(ws.cell(row, col_index["variant"]).value or "").strip(),
                     "uom": str(ws.cell(row, col_index["uom"]).value or "").strip(),
                     "price": ws.cell(row, col_index["price"]).value or 0.0,
+                    "_rownum": row,
                 }
             )
 
         if not rows:
-            raise UserError(_("No data rows found in the file."))
+            raise UserError(_("Row %s: Invalid variant format: %s") % (row["_rownum"], row["variant"]))
         return rows
 
     # -----------------------
@@ -230,31 +243,34 @@ class ProductXlsxImportWizard(models.TransientModel):
                 "name": name,
                 "category_id": category.id,
                 "uom_type": "smaller",
-                "factor_inv": 1.0,  # 1 imported unit = 1 reference unit
+                "factor_inv": 1.0,
                 "rounding": 0.01,
             }
         )
 
-    def _get_or_create_template(self, product_name, brand, first_row):
-        domain = [("name", "=", product_name), ("x_brand", "=", brand)]
-        template = self.env["product.template"].search(domain, limit=1)
+    def _get_or_create_template(self, product_name,
+                                brand_name, attr_name,
+                                first_row):
         uom_name = first_row.get("uom") or ""
         uom = self._get_or_create_uom(uom_name) if uom_name else False
 
-        vals = {
-            "name": product_name,
-            "x_brand": brand,
-            "type": "consu",
-        }
-        type_selection = dict(self.env["product.template"]._fields["type"].selection)
+        brand = self._get_or_create_brand(brand_name)
 
-        # Prefer goods/consu/service depending what's available
-        if "goods" in type_selection:
-            vals["type"] = "goods"
-        elif "consu" in type_selection:
+        display_name = f"{product_name} / {brand_name or '-'} / {attr_name}"
+        template = (
+            self.env["product.template"].search([("name", "=", display_name)],
+                                                limit=1))
+
+        vals = {
+            "name": display_name,
+            "type": "consu",
+            "brand_id": brand.id if brand else False,
+        }
+
+        type_selection = (
+            dict(self.env["product.template"]._fields["type"].selection))
+        if "consu" in type_selection:
             vals["type"] = "consu"
-        elif "service" in type_selection:
-            vals["type"] = "service"
 
         if uom:
             vals["uom_id"] = uom.id
@@ -272,37 +288,42 @@ class ProductXlsxImportWizard(models.TransientModel):
         Value = self.env["product.attribute.value"]
 
         for attr_name, value_names in attr_values_map.items():
-            attribute = Attribute.search([("name", "=", attr_name)], limit=1)
+            attribute = Attribute.search([("name", "=", attr_name)],
+                                         limit=1)
             if not attribute:
-                attribute = Attribute.create({"name": attr_name, "create_variant": "always"})
+                attribute = Attribute.create({"name": attr_name,
+                                              "create_variant": "always"})
 
-            values = Value.search([("attribute_id", "=", attribute.id), ("name", "in", list(value_names))])
+            values = (
+                Value.search([("attribute_id", "=", attribute.id),
+                              ("name", "in", list(value_names))]))
             existing_names = set(values.mapped("name"))
             for missing in (set(value_names) - existing_names):
-                Value.create({"attribute_id": attribute.id, "name": missing})
+                Value.create({"attribute_id": attribute.id,
+                              "name": missing})
 
             # Ensure line on template
-            line = template.attribute_line_ids.filtered(lambda l: l.attribute_id == attribute)
-            all_values = Value.search([("attribute_id", "=", attribute.id), ("name", "in", list(value_names))])
+            line = (
+                template.attribute_line_ids.filtered(lambda l: l.attribute_id == attribute))
+            all_values = Value.search([("attribute_id", "=", attribute.id),
+                                       ("name", "in", list(value_names))])
             if line:
-                line.write({"value_ids": [(4, v.id) for v in all_values]})
+                line.write({"value_ids": [(6, 0, all_values.ids)]})
             else:
-                template.write(
-                    {
-                        "attribute_line_ids": [
-                            (
-                                0,
-                                0,
-                                {"attribute_id": attribute.id, "value_ids": [(6, 0, all_values.ids)]},
-                            )
-                        ]
-                    }
-                )
+                template.write({
+                    "attribute_line_ids": [(0, 0, {
+                        "attribute_id": attribute.id,
+                        "value_ids": [(6, 0, all_values.ids)],
+                    })]
+                })
 
         # Make sure variants are generated
         template._create_variant_ids()
+        template.flush_recordset()
 
-    def _apply_price_extras(self, template, base_price, value_price_map):
+    def _apply_price_extras(self, template,
+                            base_price,
+                            value_price_map):
         """
         Odoo 18: set price_extra on product.template.attribute.value
         value_price_map: {(attr_name, val_name): absolute_price}
@@ -357,3 +378,25 @@ class ProductXlsxImportWizard(models.TransientModel):
                 ):
                     return variant
         return False
+
+    def _get_or_create_brand(self, name):
+        """Get or create brand by exact name (safe with unique SQL constraint)."""
+        name = (name or "").strip()
+        if not name:
+            return False
+
+        Brand = self.env["product.brand"]
+
+        brand = Brand.search([("name", "=", name)], limit=1)
+        if brand:
+            return brand
+
+        try:
+            return Brand.create({"name": name})
+        except Exception:
+            # In case of race condition with unique constraint
+            brand = Brand.search([("name", "=", name)], limit=1)
+            if brand:
+                return brand
+            raise
+
