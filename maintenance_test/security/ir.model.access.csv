@@ -1,0 +1,3 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_equipment_assignment_history_user,equipment.assignment.history.user,model_equipment_assignment_history,base.group_user,1,1,1,0
+access_equipment_issue_wizard_user,equipment.issue.wizard.user,model_equipment_issue_wizard,base.group_user,1,1,1,1

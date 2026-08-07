@@ -1,0 +1,11 @@
+<record id="equipment_assignment_company_rule"
+        model="ir.rule">
+    <field name="name">
+        Історія видачі: компанія
+    </field>
+    <field name="model_id"
+           ref="model_equipment_assignment_history"/>
+    <field name="domain_force">
+        [('company_id', 'in', company_ids)]
+    </field>
+</record>

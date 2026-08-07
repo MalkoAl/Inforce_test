@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="maintenance_equipment_view_form_inherit_assignment" model="ir.ui.view">
+        <field name="name">maintenance.equipment.form.assignment</field>
+        <field name="model">maintenance.equipment</field>
+        <field name="inherit_id" ref="maintenance.hr_equipment_view_form"/>
+        <field name="arch" type="xml">
+
+            <xpath expr="//form/sheet" position="before">
+                <header>
+                    <button name="action_open_issue_wizard"
+                            type="object"
+                            string="Видати"
+                            class="btn-primary"
+                            invisible="assignment_state == 'issued'"/>
+
+                    <button name="action_return_equipment"
+                            type="object"
+                            string="Повернути"
+                            class="btn-secondary"
+                            invisible="assignment_state != 'issued'"/>
+
+                    <field name="assignment_state"
+                           widget="statusbar"
+                           statusbar_visible="warehouse,issued"/>
+                </header>
+            </xpath>
+
+        </field>
+    </record>
+</odoo>

@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <template id="report_equipment_issue_act">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="doc">
+                <t t-call="web.external_layout">
+                    <div class="page">
+                        <h2 class="text-center">
+                            Акт видачі основного засобу
+                        </h2>
+
+                        <p>
+                            Співробітник:
+                            <strong t-field="doc.employee_id"/>
+                        </p>
+
+                        <table class="table table-bordered">
+                            <tbody>
+                                <tr>
+                                    <td>Основний засіб</td>
+                                    <td>
+                                        <span t-field="doc.equipment_id"/>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td>Модель</td>
+                                    <td>
+                                        <span t-field="doc.equipment_id.model"/>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td>Серійний номер</td>
+                                    <td>
+                                        <span t-field="doc.equipment_id.serial_no"/>
+                                    </td>
+                                </tr>
+                                <tr>
+                                    <td>Дата видачі</td>
+                                    <td>
+                                        <span t-field="doc.issue_date"/>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+
+                        <div class="row mt-5">
+                            <div class="col-6">
+                                Видав:
+                                ____________________
+                            </div>
+
+                            <div class="col-6">
+                                Отримав:
+                                ____________________
+                            </div>
+                        </div>
+                    </div>
+                </t>
+            </t>
+        </t>
+    </template>
+</odoo>

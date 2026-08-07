@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- Головне меню застосунку -->
+    <menuitem
+        id="equipment_assignment_root_menu"
+        name="Основні засоби"
+        sequence="30"
+    />
+
+    <!-- Розділ Облік -->
+    <menuitem
+        id="equipment_assignment_management_menu"
+        name="Облік"
+        parent="equipment_assignment_root_menu"
+        sequence="10"
+    />
+
+    <!-- Стандартне обладнання -->
+    <menuitem
+        id="equipment_assignment_equipment_menu"
+        name="Обладнання"
+        parent="equipment_assignment_management_menu"
+        action="maintenance.hr_equipment_action"
+        sequence="10"
+    />
+
+    <!-- Історія видачі -->
+    <menuitem
+        id="equipment_assignment_history_menu"
+        name="Історія видачі"
+        parent="equipment_assignment_management_menu"
+        action="equipment_assignment_history_action"
+        sequence="20"
+    />
+
+</odoo>
