@@ -8,23 +8,23 @@ class MaintenanceEquipment(models.Model):
 
     assignment_state = fields.Selection(
         selection=[
-            ('warehouse', 'In warehouse'),
-            ('issued', 'Issued'),
+            ('warehouse', 'На складі'),
+            ('issued', 'Видано'),
         ],
-        string='Status issued',
+        string='Статус',
         default='warehouse',
         required=True,
         tracking=True,
     )
 
     issued_date = fields.Date(
-        string='Date issued',
+        string='Дата видачі',
         readonly=True,
         tracking=True,
     )
 
     issued_days = fields.Integer(
-        string='Quantity days issued',
+        string='Кількість днів видачі',
         compute='_compute_issued_days',
     )
 
